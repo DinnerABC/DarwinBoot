@@ -1467,13 +1467,28 @@ DarwinBootEntry (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   EFI_LOADED_IMAGE_PROTOCOL *Loaded;
   EFI_STATUS               Status;
   VOID                     *Existing;
+  EFI_HANDLE               *Handles;
+  UINTN                    HandleCount;
+  UINTN                    Index;
 
   (VOID)SystemTable;
-  Status = gBS->LocateProtocol (&gUniXNULoaderProtocolGuid, NULL, &Existing);
-  if (!EFI_ERROR (Status)) { return EFI_ALREADY_STARTED; }
   Status = gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
   if (EFI_ERROR (Status)) { return Status; }
   mImage = ImageHandle;
+  Handles = NULL;
+  HandleCount = 0;
+  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gUniXNULoaderProtocolGuid, NULL, &HandleCount, &Handles)) &&
+      (HandleCount > 0)) {
+    for (Index = 0; Index < HandleCount; Index++) {
+      Existing = NULL;
+      if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gUniXNULoaderProtocolGuid, &Existing))) {
+        gBS->ReinstallProtocolInterface (Handles[Index], &gUniXNULoaderProtocolGuid, Existing, &mLoader);
+      }
+    }
+    FreePool (Handles);
+    Print (L"DARWINBOOT: loader v2 replaced %u existing instance(s) EL%u\n", (UINT32)HandleCount, (UINT32)(DarwinCurrentEl () >> 2));
+    return EFI_SUCCESS;
+  }
   Status = gBS->InstallMultipleProtocolInterfaces (&ImageHandle, &gUniXNULoaderProtocolGuid, &mLoader, NULL);
   if (!EFI_ERROR (Status)) {
     Loaded->Unload = Unload;
